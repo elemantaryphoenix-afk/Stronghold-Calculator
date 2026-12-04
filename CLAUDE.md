@@ -25,6 +25,11 @@ dotnet publish src/StrongholdTracker.Web -c Release
 Die Web-App ist rein statisch (Ausgabe in `bin/Release/net8.0/publish/wwwroot`). Manche Hoster (z. B. Claude-Artifacts)
 reservieren Namen mit `_`: dann den Ordner `_framework` in `framework` umbenennen, `index.html` findet beide.
 
+### Veröffentlichung (GitHub Actions)
+- Web-App: `.github/workflows/pages.yml` baut bei jedem Push auf `main` und veröffentlicht auf GitHub Pages.
+- Desktop-App: Tag `vX.Y.Z` pushen (oder den Workflow manuell starten) → `.github/workflows/release.yml`
+  erstellt ein Release mit `StrongholdTracker.exe`. Text dazu: `.github/release-notes.md`.
+
 ## Projektstruktur
 ```
 src/StrongholdTracker/
