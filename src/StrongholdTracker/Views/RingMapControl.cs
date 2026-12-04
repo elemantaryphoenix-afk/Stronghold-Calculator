@@ -204,8 +204,9 @@ public sealed class RingMapControl : FrameworkElement
         edge.Freeze();
         dc.DrawGeometry(new SolidColorBrush(RingPalette.WithAlpha(color, 0x22)), edge, band);
 
-        // Label at the north edge of the band.
-        var labelPos = ToScreen(0, -ring.MeanRadius);
+        // Label north-north-east on the band, clear of the compass labels.
+        const double labelAngle = -65 * Math.PI / 180;
+        var labelPos = PolarToScreen(ring.MeanRadius, labelAngle);
         var brush = new SolidColorBrush(color);
         DrawLabel(dc, $"Ring {ring.Number}", labelPos, 12, brush, UiFontBold, centered: true);
     }

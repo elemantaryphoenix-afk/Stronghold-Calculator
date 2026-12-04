@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="de">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stronghold Ring Tracker</title>
+    <base href="./" />
+    <link rel="stylesheet" href="css/app.css" />
+</head>
+
+<body>
+    <div id="app">
+        <div class="boot">
+            <div class="boot-title">Stronghold Ring Tracker</div>
+            <div class="boot-text">Wird geladen …</div>
+        </div>
+    </div>
+
+    <div id="blazor-error-ui">
+        Ein unerwarteter Fehler ist aufgetreten.
+        <a href="" class="reload">Neu laden</a>
+    </div>
+
+    <script src="js/interop.js"></script>
+    <script>
+        // Blazor's files normally live in "_framework/". Some static hosts reserve names starting
+        // with "_", so a published copy may rename that folder to "framework/". Try both.
+        (function () {
+            function load(dir, onFail) {
+                var s = document.createElement("script");
+                s.src = dir + "/blazor.webassembly.js";
+                s.setAttribute("autostart", "false");
+                s.onload = function () {
+                    Blazor.start({
+                        loadBootResource: function (type, name, defaultUri) {
+                            return defaultUri.replace("_framework/", dir + "/");
+                        }
+                    });
+                };
+                s.onerror = onFail;
+                document.body.appendChild(s);
+            }
+            load("framework", function () {
+                load("_framework", function () {
+                    document.querySelector(".boot-text").textContent =
+                        "Die App-Dateien konnten nicht geladen werden.";
+                });
+            });
+        })();
+    </script>
+</body>
+
+</html>

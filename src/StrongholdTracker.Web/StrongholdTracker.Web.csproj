@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>StrongholdTracker.Web</RootNamespace>
+    <!-- No ICU data file: keeps the download small. Numbers are formatted with an explicit German format. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Only plain files in the output (no .br/.gz copies), so it can be hosted as static files anywhere. -->
+    <CompressionEnabled>false</CompressionEnabled>
+    <BlazorEnableCompression>false</BlazorEnableCompression>
+  </PropertyGroup>
+
+  <!-- Same model and logic files as the desktop app (no copies). -->
+  <ItemGroup>
+    <Compile Include="..\StrongholdTracker\Models\**\*.cs" Link="Shared\Models\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\StrongholdTracker\Services\**\*.cs" Link="Shared\Services\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\StrongholdTracker\ViewModels\StatusOption.cs" Link="Shared\ViewModels\StatusOption.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="8.0.34" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="8.0.34" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

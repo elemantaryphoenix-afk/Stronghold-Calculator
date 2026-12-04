@@ -1,7 +1,7 @@
 # CLAUDE.md – Stronghold Ring Tracker
 
 ## Projektziel
-Eine Desktop-App für **Windows 11**, die alle 8 Stronghold-Ringe einer Minecraft-**Java-Edition**-Welt grafisch darstellt.
+Eine Desktop-App für **Windows 11** (plus eine Web-App mit derselben Logik), die alle 8 Stronghold-Ringe einer Minecraft-**Java-Edition**-Welt grafisch darstellt.
 Der Nutzer trägt gefundene Strongholds ein. Die App schätzt daraus die ungefähren Positionen der übrigen Strongholds im selben Ring und zeigt sie als ablesbare Koordinaten an.
 Ein Seed wird **nicht** benötigt. Gedacht ist die App für Server, deren Seed man nicht kennt.
 
@@ -9,6 +9,7 @@ Ein Seed wird **nicht** benötigt. Gedacht ist die App für Server, deren Seed m
 - **C# / .NET 8**, **WPF**
 - MVVM, ohne schweres Framework. `CommunityToolkit.Mvvm` ist erlaubt.
 - Persistenz: JSON-Dateien über `System.Text.Json` in `%AppData%\StrongholdTracker\`
+- Web-App: **Blazor WebAssembly** (.NET 8), speichert im Browser (localStorage) im selben JSON-Format
 - IDE: Visual Studio 2022 oder VS Code
 - Weitere NuGet-Pakete nur nach Rückfrage hinzufügen.
 
@@ -18,7 +19,11 @@ dotnet build
 dotnet run --project src/StrongholdTracker
 dotnet test
 dotnet publish src/StrongholdTracker -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+dotnet run --project src/StrongholdTracker.Web
+dotnet publish src/StrongholdTracker.Web -c Release
 ```
+Die Web-App ist rein statisch (Ausgabe in `bin/Release/net8.0/publish/wwwroot`). Manche Hoster (z. B. Claude-Artifacts)
+reservieren Namen mit `_`: dann den Ordner `_framework` in `framework` umbenennen, `index.html` findet beide.
 
 ## Projektstruktur
 ```
@@ -27,6 +32,8 @@ src/StrongholdTracker/
   Services/      RingMath (Schätzlogik), WorldStorage (JSON laden/speichern)
   ViewModels/
   Views/         MainWindow, RingMapControl (Canvas-Zeichnung)
+src/StrongholdTracker.Web/       Blazor-WebAssembly-App. Bindet Models/, Services/ und
+                                 ViewModels/StatusOption.cs der Desktop-App als verlinkte Dateien ein (keine Kopien).
 tests/StrongholdTracker.Tests/   xUnit, vor allem für RingMath
 ```
 
@@ -67,11 +74,12 @@ Die Strongholds liegen in 8 konzentrischen Ringen um den Ursprung (0, 0). Insges
 - Klick auf eine Koordinate kopiert `X Z` in die Zwischenablage
 - Mehrere Welten bzw. Server verwalten, je eine JSON-Datei
 - Automatisch speichern bei jeder Änderung
+- Export/Import einer Welt als JSON (gleiches Format wie die Speicherdateien), in Desktop- und Web-App.
+  Existiert die Welt schon: ersetzen oder als Kopie importieren. Desktop zusätzlich „Aus Zwischenablage importieren“.
 
 ## Später (nicht ohne Auftrag umsetzen)
 - Nether-Koordinaten (÷ 8) zusätzlich anzeigen
 - Triangulation aus zwei Eye-of-Ender-Würfen
-- Export/Import zum Teilen mit Mitspielern
 
 ## UI-Stil
 - Dunkles Theme, gut lesbar
@@ -83,4 +91,5 @@ Die Strongholds liegen in 8 konzentrischen Ringen um den Ursprung (0, 0). Insges
 - Vor größeren Strukturentscheidungen (neue Abhängigkeit, Architekturänderung, Dateiformat) kurz nachfragen.
 - Die Ringdaten oben sind fest. Nicht „korrigieren“, ohne mit Quelle Rückfrage zu halten.
 - Nach Änderungen an `RingMath` immer `dotnet test` ausführen.
+- `Models/` und `Services/` werden von Desktop-App, Web-App und Tests gemeinsam genutzt: dort keine WPF- oder Browser-Abhängigkeiten.
 - Das JSON-Format abwärtskompatibel halten. Bei Änderungen ein `version`-Feld nutzen und alte Dateien migrieren.

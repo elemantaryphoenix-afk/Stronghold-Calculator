@@ -8,12 +8,29 @@ using StrongholdTracker.Services;
 
 namespace StrongholdTracker.ViewModels;
 
+/// <summary>What to do when an imported world already exists.</summary>
+public enum ImportConflictChoice
+{
+    Replace,
+    Copy,
+    Cancel,
+}
+
 /// <summary>UI services the view model needs from the window.</summary>
 public interface IUiServices
 {
     void CopyToClipboard(string text);
+    string? GetClipboardText();
     bool Confirm(string message, string title);
     void ShowError(string message);
+
+    /// <summary>Asks for a file to save to. Returns null if cancelled.</summary>
+    string? AskSaveFile(string suggestedFileName);
+
+    /// <summary>Asks for a JSON file to open. Returns null if cancelled.</summary>
+    string? AskOpenFile();
+
+    ImportConflictChoice AskImportConflict(string worldName);
 }
 
 public sealed partial class MainViewModel : ObservableObject
@@ -131,6 +148,111 @@ public sealed partial class MainViewModel : ObservableObject
         SelectedWorld = Worlds[Math.Min(index, Worlds.Count - 1)];
         DeleteWorldCommand.NotifyCanExecuteChanged();
         StatusMessage = $"Welt „{item.Name}“ gelöscht.";
+    }
+
+    // ---- Import / export ----
+
+    [RelayCommand]
+    private void ExportWorld()
+    {
+        if (CurrentWorld is not { } world) return;
+        string? path = _ui.AskSaveFile(SafeFileName(world.Name) + ".json");
+        if (path is null) return;
+
+        try
+        {
+            File.WriteAllText(path, WorldStorage.Serialize(world));
+            StatusMessage = $"Welt „{world.Name}“ exportiert nach {path}.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _ui.ShowError($"Export fehlgeschlagen:\n{ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private void ImportFromFile()
+    {
+        string? path = _ui.AskOpenFile();
+        if (path is null) return;
+
+        string json;
+        try
+        {
+            json = File.ReadAllText(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _ui.ShowError($"Die Datei konnte nicht gelesen werden:\n{ex.Message}");
+            return;
+        }
+        Import(json);
+    }
+
+    [RelayCommand]
+    private void ImportFromClipboard()
+    {
+        string? json = null;
+        try
+        {
+            json = _ui.GetClipboardText();
+        }
+        catch (Exception ex)
+        {
+            _ui.ShowError($"Die Zwischenablage konnte nicht gelesen werden:\n{ex.Message}");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            _ui.ShowError("Die Zwischenablage enthält keinen Text. Exportiere die Welt zuerst (z. B. in der Web-App) und kopiere sie.");
+            return;
+        }
+        Import(json);
+    }
+
+    private void Import(string json)
+    {
+        World imported;
+        try
+        {
+            imported = WorldStorage.Deserialize(json);
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException)
+        {
+            _ui.ShowError($"Das ist keine gültige Welt-Datei:\n{ex.Message}");
+            return;
+        }
+
+        var existing = Worlds.FirstOrDefault(w => w.Model.Id == imported.Id);
+        if (existing is not null)
+        {
+            switch (_ui.AskImportConflict(existing.Name))
+            {
+                case ImportConflictChoice.Replace:
+                    Worlds.Remove(existing);
+                    break;
+                case ImportConflictChoice.Copy:
+                    imported = WorldStorage.CreateCopy(imported);
+                    break;
+                default:
+                    return;
+            }
+        }
+
+        Save(imported);
+        var item = new WorldItemViewModel(imported);
+        Worlds.Add(item);
+        SelectedWorld = item;
+        DeleteWorldCommand.NotifyCanExecuteChanged();
+        StatusMessage = $"Welt „{imported.Name}“ mit {imported.Strongholds.Count} Stronghold(s) importiert.";
+    }
+
+    private static string SafeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        string safe = new(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray());
+        return string.IsNullOrWhiteSpace(safe) ? "Welt" : safe.Trim();
     }
 
     // ---- Player position & tolerance ----

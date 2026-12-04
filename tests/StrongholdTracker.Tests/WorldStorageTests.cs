@@ -87,4 +87,34 @@ public sealed class WorldStorageTests : IDisposable
         storage.Delete(world);
         Assert.Empty(storage.LoadAll());
     }
+
+    [Fact]
+    public void CreateCopy_HasNewIdsAndSameContent()
+    {
+        var world = new World
+        {
+            Name = "Server",
+            PlayerX = 5,
+            Strongholds = { new Stronghold { X = 2000, Z = 0, Name = "A", Status = StrongholdStatus.Looted } },
+        };
+
+        var copy = WorldStorage.CreateCopy(world);
+
+        Assert.NotEqual(world.Id, copy.Id);
+        Assert.Equal("Server (Kopie)", copy.Name);
+        Assert.Equal(5, copy.PlayerX);
+        var sh = Assert.Single(copy.Strongholds);
+        Assert.NotEqual(world.Strongholds[0].Id, sh.Id);
+        Assert.Equal(("A", 2000, StrongholdStatus.Looted), (sh.Name, sh.X, sh.Status));
+        Assert.Equal("Server", world.Name); // original unchanged
+    }
+
+    [Fact]
+    public void Export_ThenImport_RoundTripsThroughJsonText()
+    {
+        var world = new World { Name = "Export", Strongholds = { new Stronghold { X = -4500, Z = 1200, ManualRing = 2 } } };
+        var imported = WorldStorage.Deserialize(WorldStorage.Serialize(world));
+        Assert.Equal(world.Id, imported.Id);
+        Assert.Equal(2, imported.Strongholds[0].ManualRing);
+    }
 }

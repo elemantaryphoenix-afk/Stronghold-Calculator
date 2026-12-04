@@ -93,6 +93,20 @@ public sealed class WorldStorage
         return world;
     }
 
+    /// <summary>
+    /// Copy of a world with new ids, for importing a world whose id already exists.
+    /// The name gets the given suffix so both can be told apart.
+    /// </summary>
+    public static World CreateCopy(World world, string nameSuffix = " (Kopie)")
+    {
+        var copy = Deserialize(Serialize(world));
+        copy.Id = Guid.NewGuid();
+        copy.Name = world.Name + nameSuffix;
+        foreach (var stronghold in copy.Strongholds)
+            stronghold.Id = Guid.NewGuid();
+        return copy;
+    }
+
     /// <summary>Upgrades the raw JSON step by step from <paramref name="version"/> to the current version.</summary>
     private static void Migrate(JsonObject node, int version)
     {

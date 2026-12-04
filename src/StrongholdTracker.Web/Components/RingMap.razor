@@ -1,0 +1,185 @@
+@implements IDisposable
+@inject IJSRuntime JS
+
+@* Ring map as SVG. +X right (east), +Z down (south). The viewBox is in blocks;
+   pan/zoom is handled in js/interop.js, which reports the view via SetView. *@
+<div class="map" @ref="_element">
+    @if (_bpp > 0)
+    {
+        double vw = _w * _bpp, vh = _h * _bpp;
+        double left = _cx - vw / 2, top = _cz - vh / 2;
+        <svg viewBox="@S(left) @S(top) @S(vw) @S(vh)" xmlns="http://www.w3.org/2000/svg">
+            @* Grid *@
+            @{
+                double step = GridStep();
+                string gridFont = S(11 * _bpp);
+            }
+            @for (double x = Math.Ceiling(left / step) * step; x <= left + vw; x += step)
+            {
+                <line x1="@S(x)" y1="@S(top)" x2="@S(x)" y2="@S(top + vh)"
+                      stroke="@(x == 0 ? "#4a505c" : "#242830")" stroke-width="1" vector-effect="non-scaling-stroke" />
+                @SvgText(x.ToString("0", CultureInfo.InvariantCulture), x + 3 * _bpp, top + 14 * _bpp, ("font-size", gridFont), ("fill", "#7c8390"))
+            }
+            @for (double z = Math.Ceiling(top / step) * step; z <= top + vh; z += step)
+            {
+                <line x1="@S(left)" y1="@S(z)" x2="@S(left + vw)" y2="@S(z)"
+                      stroke="@(z == 0 ? "#4a505c" : "#242830")" stroke-width="1" vector-effect="non-scaling-stroke" />
+                @SvgText(z.ToString("0", CultureInfo.InvariantCulture), left + 3 * _bpp, z + 13 * _bpp, ("font-size", gridFont), ("fill", "#7c8390"))
+            }
+
+            @* Ring bands *@
+            @foreach (var r in Rings)
+            {
+                var ring = r.Ring;
+                string color = RingColors.Hex(ring.Number);
+                <circle cx="0" cy="0" r="@S(ring.MeanRadius)" fill="none" stroke="@color" stroke-opacity="0.13"
+                        stroke-width="@S(ring.MaxRadius - ring.MinRadius)" />
+                <circle cx="0" cy="0" r="@S(ring.MinRadius)" fill="none" stroke="@color" stroke-opacity="0.55"
+                        stroke-width="1" vector-effect="non-scaling-stroke" />
+                <circle cx="0" cy="0" r="@S(ring.MaxRadius)" fill="none" stroke="@color" stroke-opacity="0.55"
+                        stroke-width="1" vector-effect="non-scaling-stroke" />
+                @Label($"Ring {ring.Number}", ring.MeanRadius * Math.Cos(LabelAngle), ring.MeanRadius * Math.Sin(LabelAngle), 12, color, true, "middle")
+            }
+
+            @* Estimates: search zone + semi-transparent center *@
+            @foreach (var r in Rings)
+            {
+                string color = RingColors.Hex(r.Ring.Number);
+                bool showCoords = r.Ring.SlotAngle * r.Ring.MeanRadius / _bpp > 110;
+                @foreach (var e in r.Estimated)
+                {
+                    <path d="@SectorPath(e.Zone)" fill="@color" fill-opacity="0.22" stroke="@color" stroke-opacity="0.7"
+                          stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" />
+                    <circle cx="@S(e.CenterX)" cy="@S(e.CenterZ)" r="@S(5 * _bpp)" fill="@color" fill-opacity="0.38"
+                            stroke="@color" stroke-opacity="0.9" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+                    @if (showCoords)
+                    {
+                        @Label($"{e.RoundedX} {e.RoundedZ}", e.CenterX, e.CenterZ + 18 * _bpp, 11, color, false, "middle", mono: true)
+                    }
+                }
+            }
+
+            @* Origin *@
+            <circle cx="0" cy="0" r="@S(3 * _bpp)" fill="#fff" />
+            @SvgText("0, 0", 6 * _bpp, 15 * _bpp, ("font-size", gridFont), ("fill", "#7c8390"))
+
+            @* Found strongholds: shape encodes status *@
+            @foreach (var r in Rings)
+            {
+                string color = RingColors.Hex(r.Ring.Number);
+                @foreach (var s in r.Found)
+                {
+                    double m = 8 * _bpp;
+                    switch (s.Status)
+                    {
+                        case StrongholdStatus.PortalActivated:
+                            <path d="M @S(s.X) @S(s.Z - m - 2 * _bpp) L @S(s.X + m + 2 * _bpp) @S(s.Z) L @S(s.X) @S(s.Z + m + 2 * _bpp) L @S(s.X - m - 2 * _bpp) @S(s.Z) Z"
+                                  fill="@color" stroke="#fff" stroke-width="1.6" vector-effect="non-scaling-stroke" />
+                            break;
+                        case StrongholdStatus.Looted:
+                            <rect x="@S(s.X - m)" y="@S(s.Z - m)" width="@S(2 * m)" height="@S(2 * m)"
+                                  fill="@color" stroke="#fff" stroke-width="1.6" vector-effect="non-scaling-stroke" />
+                            <path d="M @S(s.X - m + 3 * _bpp) @S(s.Z - m + 3 * _bpp) L @S(s.X + m - 3 * _bpp) @S(s.Z + m - 3 * _bpp) M @S(s.X - m + 3 * _bpp) @S(s.Z + m - 3 * _bpp) L @S(s.X + m - 3 * _bpp) @S(s.Z - m + 3 * _bpp)"
+                                  stroke="#000" stroke-width="2" vector-effect="non-scaling-stroke" />
+                            break;
+                        default:
+                            <circle cx="@S(s.X)" cy="@S(s.Z)" r="@S(m)" fill="@color" stroke="#fff" stroke-width="1.6"
+                                    vector-effect="non-scaling-stroke" />
+                            break;
+                    }
+                    string text = string.IsNullOrWhiteSpace(s.Name) ? $"{s.X} {s.Z}" : $"{s.Name}  ({s.X} {s.Z})";
+                    @Label(text, s.X + 14 * _bpp, s.Z + 4 * _bpp, 12, "#e8eaed", true, "start")
+                }
+            }
+
+            @* Player *@
+            @if (PlayerX is int px && PlayerZ is int pz)
+            {
+                <path d="M @S(px) @S(pz - 10 * _bpp) L @S(px + 8 * _bpp) @S(pz + 6 * _bpp) L @S(px - 8 * _bpp) @S(pz + 6 * _bpp) Z"
+                      fill="#fff" stroke="#000" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+                @Label("Spieler", px, pz + 22 * _bpp, 11, "#e8eaed", true, "middle")
+            }
+        </svg>
+    }
+    <div class="map-compass n">N (−Z)</div>
+    <div class="map-compass s">S (+Z)</div>
+    <div class="map-compass w">W (−X)</div>
+    <div class="map-compass o">O (+X)</div>
+    <div class="map-hint">Mausrad: Zoom · Ziehen: Verschieben · Doppelklick: Ansicht zurücksetzen</div>
+    <div class="map-tools">
+        <button class="btn" title="Hineinzoomen" @onclick='() => Command("in")'>+</button>
+        <button class="btn" title="Herauszoomen" @onclick='() => Command("out")'>−</button>
+        <button class="btn" title="Ansicht zurücksetzen" @onclick='() => Command("fit")'>⟲</button>
+    </div>
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<RingEstimate> Rings { get; set; } = [];
+    [Parameter] public int? PlayerX { get; set; }
+    [Parameter] public int? PlayerZ { get; set; }
+
+    /// <summary>Ring labels sit north-north-east on the band, clear of the compass labels.</summary>
+    private static readonly double LabelAngle = -65 * Math.PI / 180;
+
+    private ElementReference _element;
+    private DotNetObjectReference<RingMap>? _self;
+    private double _cx, _cz, _bpp, _w, _h;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender) return;
+        _self = DotNetObjectReference.Create(this);
+        ((IJSInProcessRuntime)JS).InvokeVoid("stInterop.initMap", _element, _self);
+    }
+
+    [JSInvokable]
+    public void SetView(double cx, double cz, double bpp, double w, double h)
+    {
+        (_cx, _cz, _bpp, _w, _h) = (cx, cz, bpp, w, h);
+        StateHasChanged();
+    }
+
+    private void Command(string command) =>
+        ((IJSInProcessRuntime)JS).InvokeVoid("stInterop.mapCommand", _element, command);
+
+    private double GridStep()
+    {
+        double[] steps = [100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+        return steps.FirstOrDefault(s => s / _bpp >= 70, steps[^1]);
+    }
+
+    /// <summary>Annular sector: outer arc forward, inner arc back. In SVG (y down) sweep-flag 1 = increasing angle.</summary>
+    private static string SectorPath(SearchZone z)
+    {
+        static string P(double r, double a) => $"{S(r * Math.Cos(a))} {S(r * Math.Sin(a))}";
+        return $"M {P(z.MaxRadius, z.StartAngle)} A {S(z.MaxRadius)} {S(z.MaxRadius)} 0 0 1 {P(z.MaxRadius, z.EndAngle)} " +
+               $"L {P(z.MinRadius, z.EndAngle)} A {S(z.MinRadius)} {S(z.MinRadius)} 0 0 0 {P(z.MinRadius, z.StartAngle)} Z";
+    }
+
+    /// <summary>Text with a dark halo for readability. Size in screen pixels.</summary>
+    private RenderFragment Label(string text, double x, double z, double px, string color, bool bold, string anchor, bool mono = false) =>
+        SvgText(text, x, z,
+            ("font-size", S(px * _bpp)), ("fill", color), ("text-anchor", anchor),
+            ("font-weight", bold ? "600" : "400"),
+            ("font-family", mono ? "Consolas, ui-monospace, monospace" : "inherit"),
+            ("stroke", "#121418"), ("stroke-width", S(3 * _bpp)), ("stroke-linejoin", "round"),
+            ("paint-order", "stroke"), ("dominant-baseline", "middle"));
+
+    /// <summary>SVG &lt;text&gt; element. Built in code because Razor reserves the &lt;text&gt; tag.</summary>
+    private static RenderFragment SvgText(string text, double x, double y, params (string Name, string Value)[] attributes) =>
+        builder =>
+        {
+            int seq = 0;
+            builder.OpenElement(seq++, "text");
+            builder.AddAttribute(seq++, "x", S(x));
+            builder.AddAttribute(seq++, "y", S(y));
+            foreach (var (name, value) in attributes)
+                builder.AddAttribute(seq++, name, value);
+            builder.AddContent(seq++, text);
+            builder.CloseElement();
+        };
+
+    private static string S(double v) => Format.Svg(v);
+
+    public void Dispose() => _self?.Dispose();
+}

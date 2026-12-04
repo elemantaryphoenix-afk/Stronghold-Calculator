@@ -105,7 +105,7 @@
         <Border DockPanel.Dock="Top" Background="{StaticResource PanelBrush}" Padding="14,10"
                 BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
             <StackPanel>
-                <DockPanel>
+                <WrapPanel>
                     <TextBlock Text="Stronghold Ring Tracker" FontSize="18" FontWeight="SemiBold"
                                VerticalAlignment="Center" Margin="0,0,24,0" />
                     <TextBlock Text="Welt / Server:" VerticalAlignment="Center" Margin="0,0,8,0"
@@ -118,8 +118,13 @@
                              ToolTip="Name der Welt bzw. des Servers" />
                     <Button Content="Neue Welt" Margin="14,0,0,0" Command="{Binding NewWorldCommand}" />
                     <Button Content="Welt löschen" Margin="8,0,0,0" Command="{Binding DeleteWorldCommand}" />
-                    <Border />
-                </DockPanel>
+                    <Button Content="Importieren …" Margin="14,0,0,0" Command="{Binding ImportFromFileCommand}"
+                            ToolTip="Welt aus einer .json-Datei importieren" />
+                    <Button Content="Aus Zwischenablage importieren" Margin="8,0,0,0" Command="{Binding ImportFromClipboardCommand}"
+                            ToolTip="Welt-JSON aus der Zwischenablage importieren, z. B. aus der Web-App kopiert" />
+                    <Button Content="Exportieren …" Margin="8,0,0,0" Command="{Binding ExportWorldCommand}"
+                            ToolTip="Aktuelle Welt als .json-Datei speichern" />
+                </WrapPanel>
                 <Border Background="{StaticResource WarningBackBrush}" BorderBrush="{StaticResource WarningBrush}"
                         BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,10,0,0">
                     <TextBlock TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}">

@@ -1,4 +1,5 @@
 using System.Windows;
+using Microsoft.Win32;
 using StrongholdTracker.Services;
 using StrongholdTracker.ViewModels;
 
@@ -13,6 +14,41 @@ public partial class MainWindow : Window, IUiServices
     }
 
     public void CopyToClipboard(string text) => Clipboard.SetText(text);
+
+    public string? GetClipboardText() => Clipboard.ContainsText() ? Clipboard.GetText() : null;
+
+    public string? AskSaveFile(string suggestedFileName)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Welt exportieren",
+            FileName = suggestedFileName,
+            Filter = "Welt-Datei (*.json)|*.json",
+            DefaultExt = ".json",
+        };
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    public string? AskOpenFile()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Welt importieren",
+            Filter = "Welt-Datei (*.json)|*.json|Alle Dateien (*.*)|*.*",
+        };
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    public ImportConflictChoice AskImportConflict(string worldName) =>
+        MessageBox.Show(this,
+            $"Die Welt „{worldName}“ gibt es schon.\n\n" +
+            "Ja: vorhandene Welt ersetzen\nNein: als Kopie importieren\nAbbrechen: nichts importieren",
+            "Welt importieren", MessageBoxButton.YesNoCancel, MessageBoxImage.Question) switch
+        {
+            MessageBoxResult.Yes => ImportConflictChoice.Replace,
+            MessageBoxResult.No => ImportConflictChoice.Copy,
+            _ => ImportConflictChoice.Cancel,
+        };
 
     public bool Confirm(string message, string title) =>
         MessageBox.Show(this, message, title, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;

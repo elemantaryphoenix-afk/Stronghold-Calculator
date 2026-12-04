@@ -1,0 +1,569 @@
+@inject BrowserServices Browser
+
+<div class="app">
+    <header class="header">
+        <div class="header-row">
+            <h1 class="app-title">Stronghold Ring Tracker</h1>
+            <label for="world">Welt / Server:</label>
+            <select id="world" value="@_world?.Id.ToString()" @onchange="OnWorldSelected">
+                @foreach (var w in _worlds.OrderBy(w => w.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    <option value="@w.Id.ToString()">@w.Name</option>
+                }
+            </select>
+            <label for="worldName">Name:</label>
+            <input id="worldName" type="text" value="@_world?.Name" @oninput="OnWorldNameInput" />
+            <button class="btn" @onclick="NewWorld">Neue Welt</button>
+            @if (_confirmDeleteWorld)
+            {
+                <button class="btn danger" @onclick="DeleteWorld">Wirklich löschen?</button>
+                <button class="btn" @onclick="() => _confirmDeleteWorld = false">Abbrechen</button>
+            }
+            else
+            {
+                <button class="btn" disabled="@(_worlds.Count <= 1)" @onclick="() => _confirmDeleteWorld = true">Welt löschen</button>
+            }
+            <button class="btn" @onclick="OpenImport">Importieren …</button>
+            <button class="btn" @onclick="OpenExport">Exportieren …</button>
+        </div>
+        <div class="banner">
+            <b>⚠ Nur für Minecraft Java Edition.</b>
+            Die Bedrock Edition hat kein Stronghold-Ringsystem und wird nicht unterstützt – die Schätzungen wären dort falsch.
+        </div>
+        @if (!_storageOk)
+        {
+            <div class="banner">
+                <b>Speichern im Browser ist hier nicht möglich.</b>
+                Deine Einträge gehen beim Schließen verloren. Sichere sie über „Exportieren …“.
+            </div>
+        }
+    </header>
+
+    <div class="main">
+        @* ---- Left: input ---- *@
+        <aside class="side left">
+            <h2>Stronghold eintragen</h2>
+            <div class="pair">
+                <div>
+                    <label class="label" for="inX">X</label>
+                    <input id="inX" type="text" inputmode="numeric" @bind="_inputX" @bind:event="oninput" @onkeydown="OnFormKey" />
+                </div>
+                <div>
+                    <label class="label" for="inZ">Z</label>
+                    <input id="inZ" type="text" inputmode="numeric" @bind="_inputZ" @bind:event="oninput" @onkeydown="OnFormKey" />
+                </div>
+            </div>
+            <p class="hint @(InputIsOutsideRings ? "warn" : "")">@InputInfo</p>
+
+            <label class="label" for="inRing">Ring</label>
+            <select id="inRing" @bind="_inputRing">
+                @foreach (var o in RingOption.All)
+                {
+                    <option value="@(o.Number?.ToString() ?? "")">@o.Label</option>
+                }
+            </select>
+
+            <label class="label" for="inName">Name (optional)</label>
+            <input id="inName" type="text" @bind="_inputName" @bind:event="oninput" @onkeydown="OnFormKey" />
+
+            <label class="label" for="inNote">Notiz (optional)</label>
+            <textarea id="inNote" rows="2" @bind="_inputNote" @bind:event="oninput"></textarea>
+
+            <label class="label" for="inStatus">Status</label>
+            <select id="inStatus" @bind="_inputStatus">
+                @foreach (var o in StatusOption.All)
+                {
+                    <option value="@o.Value">@o.Label</option>
+                }
+            </select>
+
+            <button class="btn primary wide" @onclick="AddStronghold">Eintragen</button>
+
+            <hr />
+            <h2>Spielerposition</h2>
+            <p class="hint">Für Entfernung und Richtung in der Liste.</p>
+            <div class="pair">
+                <div>
+                    <label class="label" for="pX">X</label>
+                    <input id="pX" type="text" inputmode="numeric" value="@_playerX" @oninput="e => OnPlayerInput(e, true)" />
+                </div>
+                <div>
+                    <label class="label" for="pZ">Z</label>
+                    <input id="pZ" type="text" inputmode="numeric" value="@_playerZ" @oninput="e => OnPlayerInput(e, false)" />
+                </div>
+            </div>
+
+            <hr />
+            <h2>Suchzone <span class="accent">±@Tolerance.ToString("0", CultureInfo.InvariantCulture)°</span></h2>
+            <p class="hint">Winkeltoleranz der geschätzten Positionen.</p>
+            <input type="range" min="1" max="30" step="1" aria-label="Winkeltoleranz in Grad"
+                   value="@Tolerance.ToString(CultureInfo.InvariantCulture)" @oninput="OnToleranceInput" />
+
+            <hr />
+            <h2>Legende</h2>
+            <ul class="legend">
+                <li><span>●</span>Gefunden</li>
+                <li><span>◆</span>Portal aktiviert</li>
+                <li><span>■</span>Geplündert (mit ✕)</li>
+                <li><span>◌</span>Geschätzt, mit Suchzone (halbtransparent)</li>
+                <li><span>▲</span>Spieler</li>
+            </ul>
+            <p class="hint">Deine Welten werden nur in diesem Browser gespeichert. Über „Exportieren …“ kannst du sie sichern
+                oder in die Desktop-App übernehmen.</p>
+        </aside>
+
+        @* ---- Center: map ---- *@
+        <RingMap Rings="_estimates" PlayerX="_world?.PlayerX" PlayerZ="_world?.PlayerZ" />
+
+        @* ---- Right: list per ring ---- *@
+        <aside class="side right">
+            @foreach (var r in _estimates)
+            {
+                var ring = r.Ring;
+                bool open = IsExpanded(r);
+                string color = RingColors.Hex(ring.Number);
+                <button class="ring-head" aria-expanded="@(open ? "true" : "false")" @onclick="() => ToggleRing(r)">
+                    <span class="ring-arrow">@(open ? "▾" : "▸")</span>
+                    <span class="ring-dot" style="background:@color"></span>
+                    <span class="ring-title">Ring @ring.Number · @r.Found.Count/@ring.Count gefunden</span>
+                    <span class="ring-band">@Format.N0(ring.MinRadius) – @Format.N0(ring.MaxRadius) Blöcke</span>
+                </button>
+                @if (open)
+                {
+                    <div class="ring-body">
+                        @if (r.Found.Count == 0)
+                        {
+                            <p class="hint">Noch kein Stronghold gefunden – trage einen ein, um die übrigen zu schätzen.</p>
+                        }
+                        @foreach (var s in r.Found)
+                        {
+                            <div class="entry" style="border-left-color:@color">
+                                <div class="entry-top">
+                                    <span class="entry-title">@(string.IsNullOrWhiteSpace(s.Name) ? "Stronghold" : s.Name)</span>
+                                    <select aria-label="Status" value="@s.Status.ToString()" @onchange="e => SetStatus(s, e)">
+                                        @foreach (var o in StatusOption.All)
+                                        {
+                                            <option value="@o.Value.ToString()">@o.Label</option>
+                                        }
+                                    </select>
+                                    @if (_confirmDeleteStronghold == s.Id)
+                                    {
+                                        <button class="btn small danger" @onclick="() => DeleteStronghold(s)">Löschen?</button>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn small" title="Stronghold löschen" @onclick="() => _confirmDeleteStronghold = s.Id">✕</button>
+                                    }
+                                </div>
+                                @Coordinates(s.X, s.Z)
+                                <div class="entry-nav">@Navigation(s.X, s.Z)</div>
+                                @if (!string.IsNullOrWhiteSpace(s.Note))
+                                {
+                                    <div class="entry-note">@s.Note</div>
+                                }
+                                @if (s.ManualRing is not null)
+                                {
+                                    <div class="entry-manual">Ring manuell gewählt</div>
+                                }
+                            </div>
+                        }
+                        @foreach (var e in OrderedEstimates(r))
+                        {
+                            <div class="entry estimated" style="border-left-color:@color">
+                                <div class="entry-top"><span class="entry-title">Geschätzt (Slot @(e.SlotIndex + 1))</span></div>
+                                @Coordinates(e.RoundedX, e.RoundedZ)
+                                <div class="entry-nav">@Navigation(e.RoundedX, e.RoundedZ)</div>
+                            </div>
+                        }
+                    </div>
+                }
+            }
+        </aside>
+    </div>
+
+    <footer class="status" role="status">@_status</footer>
+</div>
+
+@if (_dialog == Dialog.Export && _world is not null)
+{
+    <div class="overlay" @onclick="CloseDialog">
+        <div class="dialog" role="dialog" aria-label="Welt exportieren" @onclick:stopPropagation="true">
+            <h2>Welt „@_world.Name“ exportieren</h2>
+            <p class="hint">Das ist die komplette Welt im selben JSON-Format wie die Desktop-App.
+                Kopiere den Text und importiere ihn in der Desktop-App über „Aus Zwischenablage importieren“,
+                oder speichere ihn als <code>.json</code>-Datei.</p>
+            <textarea readonly>@_exportJson</textarea>
+            <div class="dialog-actions">
+                <button class="btn primary" @onclick="CopyExport">In die Zwischenablage kopieren</button>
+                <button class="btn" @onclick="CloseDialog">Schließen</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_dialog == Dialog.Import)
+{
+    <div class="overlay" @onclick="CloseDialog">
+        <div class="dialog" role="dialog" aria-label="Welt importieren" @onclick:stopPropagation="true">
+            <h2>Welt importieren</h2>
+            <p class="hint">Wähle eine exportierte <code>.json</code>-Datei (z. B. aus der Desktop-App)
+                oder füge den exportierten Text unten ein.</p>
+            <label class="label" for="importFile">Datei</label>
+            <InputFile id="importFile" accept=".json,application/json" OnChange="OnImportFile" />
+            <label class="label" for="importText">Text</label>
+            <textarea id="importText" @bind="_importJson" @bind:event="oninput" placeholder='{ "version": 1, … }'></textarea>
+            @if (_importError is not null)
+            {
+                <p class="hint warn">@_importError</p>
+            }
+            @if (_importConflict is not null)
+            {
+                <p class="hint warn">Die Welt „@_importConflict.Name“ gibt es hier schon. Was soll passieren?</p>
+                <div class="choice">
+                    <button class="btn danger" @onclick="() => FinishImport(replace: true)">Vorhandene ersetzen</button>
+                    <button class="btn" @onclick="() => FinishImport(replace: false)">Als Kopie importieren</button>
+                </div>
+            }
+            <div class="dialog-actions">
+                <button class="btn primary" disabled="@string.IsNullOrWhiteSpace(_importJson)" @onclick="StartImport">Importieren</button>
+                <button class="btn" @onclick="CloseDialog">Abbrechen</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private enum Dialog { None, Import, Export }
+
+    private readonly List<World> _worlds = [];
+    private World? _world;
+    private IReadOnlyList<RingEstimate> _estimates = RingMath.EstimateAll([]);
+    private bool _storageOk = true;
+    private string _status = "Bereit.";
+
+    private string _inputX = "", _inputZ = "", _inputName = "", _inputNote = "", _inputRing = "";
+    private StrongholdStatus _inputStatus = StrongholdStatus.Found;
+    private string _playerX = "", _playerZ = "";
+
+    private readonly Dictionary<int, bool> _expanded = [];
+    private bool _confirmDeleteWorld;
+    private Guid? _confirmDeleteStronghold;
+
+    private Dialog _dialog;
+    private string _exportJson = "";
+    private string _importJson = "";
+    private string? _importError;
+    private World? _importConflict;
+    private World? _importPending;
+
+    private double Tolerance => _world?.ToleranceDegrees ?? RingMath.DefaultToleranceDegrees;
+
+    protected override void OnInitialized()
+    {
+        _storageOk = Browser.StorageAvailable;
+        var broken = 0;
+        foreach (string json in Browser.LoadWorldJson())
+        {
+            try { _worlds.Add(WorldStorage.Deserialize(json)); }
+            catch (Exception) { broken++; }
+        }
+        if (broken > 0)
+            _status = $"{broken} gespeicherte Welt(en) konnten nicht gelesen werden und wurden übersprungen.";
+
+        if (_worlds.Count == 0)
+        {
+            var world = new World { Name = "Meine Welt" };
+            _worlds.Add(world);
+            Save(world);
+        }
+        Select(_worlds.OrderBy(w => w.Name, StringComparer.OrdinalIgnoreCase).First());
+    }
+
+    // ---- Worlds ----
+
+    private void Select(World world)
+    {
+        _world = world;
+        _playerX = world.PlayerX?.ToString(CultureInfo.InvariantCulture) ?? "";
+        _playerZ = world.PlayerZ?.ToString(CultureInfo.InvariantCulture) ?? "";
+        _expanded.Clear();
+        _confirmDeleteWorld = false;
+        _confirmDeleteStronghold = null;
+        Recalculate();
+    }
+
+    private void OnWorldSelected(ChangeEventArgs e)
+    {
+        if (Guid.TryParse(e.Value?.ToString(), out var id) && _worlds.FirstOrDefault(w => w.Id == id) is { } world)
+            Select(world);
+    }
+
+    private void OnWorldNameInput(ChangeEventArgs e)
+    {
+        if (_world is null) return;
+        _world.Name = e.Value?.ToString() ?? "";
+        Save(_world);
+    }
+
+    private void NewWorld()
+    {
+        int n = 1;
+        string name;
+        do { name = n == 1 ? "Neue Welt" : $"Neue Welt {n}"; n++; }
+        while (_worlds.Any(w => w.Name == name));
+
+        var world = new World { Name = name };
+        _worlds.Add(world);
+        Save(world);
+        Select(world);
+        _status = $"Welt „{name}“ angelegt. Der Name lässt sich oben ändern.";
+    }
+
+    private void DeleteWorld()
+    {
+        _confirmDeleteWorld = false;
+        if (_world is null || _worlds.Count <= 1) return;
+        var deleted = _world;
+        Browser.DeleteWorld(deleted.Id);
+        _worlds.Remove(deleted);
+        Select(_worlds.OrderBy(w => w.Name, StringComparer.OrdinalIgnoreCase).First());
+        _status = $"Welt „{deleted.Name}“ gelöscht.";
+    }
+
+    // ---- Player position & tolerance ----
+
+    private void OnPlayerInput(ChangeEventArgs e, bool isX)
+    {
+        if (_world is null) return;
+        string text = e.Value?.ToString() ?? "";
+        if (isX) _playerX = text; else _playerZ = text;
+        _world.PlayerX = TryParse(_playerX, out int x) ? x : null;
+        _world.PlayerZ = TryParse(_playerZ, out int z) ? z : null;
+        Save(_world);
+    }
+
+    private (int X, int Z)? Player =>
+        _world is { PlayerX: int x, PlayerZ: int z } ? (x, z) : null;
+
+    private void OnToleranceInput(ChangeEventArgs e)
+    {
+        if (_world is null || !double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v)) return;
+        _world.ToleranceDegrees = v;
+        Save(_world);
+        Recalculate();
+    }
+
+    // ---- New stronghold ----
+
+    private int? InputRingNumber => int.TryParse(_inputRing, out int n) ? n : null;
+
+    private bool InputIsOutsideRings =>
+        InputRingNumber is null && TryParse(_inputX, out int x) && TryParse(_inputZ, out int z)
+        && RingMath.DetermineRing(x, z) is null;
+
+    private string InputInfo
+    {
+        get
+        {
+            if (!TryParse(_inputX, out int x) || !TryParse(_inputZ, out int z))
+                return "X und Z als ganze Zahlen eingeben (Y wird nicht benötigt).";
+            string text = $"Abstand zum Ursprung: {Format.N0(RingMath.Distance(x, z))} Blöcke";
+            if (InputRingNumber is int manual) return $"{text} → Ring {manual} (manuell gewählt)";
+            if (RingMath.DetermineRing(x, z) is { } ring) return $"{text} → Ring {ring.Number}";
+            return $"{text}. Das liegt außerhalb aller Ringbänder – bitte den Ring manuell wählen.";
+        }
+    }
+
+    private void OnFormKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") AddStronghold();
+    }
+
+    private void AddStronghold()
+    {
+        if (_world is null) return;
+        if (!TryParse(_inputX, out int x) || !TryParse(_inputZ, out int z))
+        {
+            _status = "Bitte gültige ganze Zahlen für X und Z eingeben.";
+            return;
+        }
+        if (InputIsOutsideRings)
+        {
+            _status = "Position liegt außerhalb aller Ringbänder. Bitte den Ring manuell wählen.";
+            return;
+        }
+
+        var s = new Stronghold
+        {
+            X = x,
+            Z = z,
+            Name = string.IsNullOrWhiteSpace(_inputName) ? null : _inputName.Trim(),
+            Note = string.IsNullOrWhiteSpace(_inputNote) ? null : _inputNote.Trim(),
+            Status = _inputStatus,
+            ManualRing = InputRingNumber,
+        };
+        _world.Strongholds.Add(s);
+        Save(_world);
+        if (RingMath.EffectiveRing(s) is { } ring) _expanded[ring.Number] = true;
+
+        _inputX = _inputZ = _inputName = _inputNote = _inputRing = "";
+        _inputStatus = StrongholdStatus.Found;
+        Recalculate();
+        _status = $"Stronghold bei {x} {z} eingetragen (Ring {RingMath.EffectiveRing(s)?.Number}).";
+    }
+
+    // ---- List ----
+
+    private bool IsExpanded(RingEstimate r) =>
+        _expanded.TryGetValue(r.Ring.Number, out bool open) ? open : r.Found.Count > 0;
+
+    private void ToggleRing(RingEstimate r) => _expanded[r.Ring.Number] = !IsExpanded(r);
+
+    private IEnumerable<EstimatedStronghold> OrderedEstimates(RingEstimate r) =>
+        Player is (int px, int pz)
+            ? r.Estimated.OrderBy(e => RingMath.DistanceBetween(px, pz, e.RoundedX, e.RoundedZ))
+            : r.Estimated;
+
+    private void SetStatus(Stronghold s, ChangeEventArgs e)
+    {
+        if (_world is null || !Enum.TryParse(e.Value?.ToString(), out StrongholdStatus status)) return;
+        s.Status = status;
+        Save(_world);
+    }
+
+    private void DeleteStronghold(Stronghold s)
+    {
+        _confirmDeleteStronghold = null;
+        if (_world is null) return;
+        _world.Strongholds.Remove(s);
+        Save(_world);
+        Recalculate();
+        string label = string.IsNullOrWhiteSpace(s.Name) ? $"bei {s.X} {s.Z}" : $"„{s.Name}“";
+        _status = $"Stronghold {label} gelöscht.";
+    }
+
+    private RenderFragment Coordinates(int x, int z) =>
+        @<button class="coord" title="Klicken, um „X Z“ zu kopieren" @onclick="() => Copy(x, z)">
+            <span class="k">X</span> @x&nbsp;&nbsp;<span class="k">Z</span> @z <span class="k">⧉</span>
+        </button>;
+
+    private string Navigation(int x, int z)
+    {
+        if (Player is not (int px, int pz)) return "– · Spielerposition eingeben";
+        if (px == x && pz == z) return "hier";
+        double bearing = RingMath.Bearing(px, pz, x, z);
+        return $"{Format.N0(RingMath.DistanceBetween(px, pz, x, z))} Blöcke · {RingMath.CompassDirection(bearing)} · " +
+               $"Blickrichtung {Format.F1(RingMath.MinecraftYaw(px, pz, x, z))}°";
+    }
+
+    private async Task Copy(int x, int z)
+    {
+        string text = $"{x} {z}";
+        _status = await Browser.CopyToClipboardAsync(text)
+            ? $"„{text}“ in die Zwischenablage kopiert."
+            : $"Kopieren nicht möglich. Koordinaten: {text}";
+    }
+
+    // ---- Import / export ----
+
+    private void OpenExport()
+    {
+        if (_world is null) return;
+        _exportJson = WorldStorage.Serialize(_world);
+        _dialog = Dialog.Export;
+    }
+
+    private async Task CopyExport()
+    {
+        _status = await Browser.CopyToClipboardAsync(_exportJson)
+            ? "Welt als JSON in die Zwischenablage kopiert."
+            : "Kopieren nicht möglich. Bitte den Text im Feld markieren und mit Strg+C kopieren.";
+    }
+
+    private void OpenImport()
+    {
+        _importJson = "";
+        _importError = null;
+        _importConflict = _importPending = null;
+        _dialog = Dialog.Import;
+    }
+
+    private async Task OnImportFile(InputFileChangeEventArgs e)
+    {
+        _importError = null;
+        _importConflict = _importPending = null;
+        try
+        {
+            using var reader = new StreamReader(e.File.OpenReadStream(maxAllowedSize: 5 * 1024 * 1024));
+            _importJson = await reader.ReadToEndAsync();
+        }
+        catch (Exception ex)
+        {
+            _importError = $"Die Datei konnte nicht gelesen werden: {ex.Message}";
+        }
+    }
+
+    private void StartImport()
+    {
+        _importError = null;
+        _importConflict = _importPending = null;
+        World imported;
+        try
+        {
+            imported = WorldStorage.Deserialize(_importJson);
+        }
+        catch (Exception ex)
+        {
+            _importError = $"Das ist keine gültige Welt-Datei: {ex.Message}";
+            return;
+        }
+
+        var existing = _worlds.FirstOrDefault(w => w.Id == imported.Id);
+        if (existing is null)
+        {
+            AddImported(imported);
+            return;
+        }
+        _importPending = imported;
+        _importConflict = existing;
+    }
+
+    private void FinishImport(bool replace)
+    {
+        if (_importPending is not { } imported || _importConflict is not { } existing) return;
+        if (replace)
+        {
+            _worlds.Remove(existing);
+            AddImported(imported);
+        }
+        else
+        {
+            AddImported(WorldStorage.CreateCopy(imported));
+        }
+    }
+
+    private void AddImported(World world)
+    {
+        _worlds.Add(world);
+        Save(world);
+        Select(world);
+        _dialog = Dialog.None;
+        _status = $"Welt „{world.Name}“ mit {world.Strongholds.Count} Stronghold(s) importiert.";
+    }
+
+    private void CloseDialog() => _dialog = Dialog.None;
+
+    // ---- Helpers ----
+
+    private void Recalculate() =>
+        _estimates = RingMath.EstimateAll(_world?.Strongholds ?? [], Tolerance);
+
+    private void Save(World world)
+    {
+        if (!Browser.SaveWorldJson(world.Id, WorldStorage.Serialize(world)))
+            _storageOk = false;
+    }
+
+    private static bool TryParse(string? text, out int value) =>
+        int.TryParse(text?.Trim().Replace('−', '-'), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
+}
